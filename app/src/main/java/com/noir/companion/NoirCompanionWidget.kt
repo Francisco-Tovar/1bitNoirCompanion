@@ -112,9 +112,20 @@ class NoirCompanionWidget : GlanceAppWidget() {
                         contentDescription = "Tombstone",
                         modifier = GlanceModifier.size(100.dp)
                     )
+                } else if (prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] == true) {
+                    AndroidRemoteViews(
+                        remoteViews = RemoteViews(context.packageName, R.layout.widget_sleep_anim),
+                        modifier = GlanceModifier.height(100.dp).fillMaxWidth()
+                    )
                 } else {
-                    val isSad = currentHunger > 50 || currentMood < 50
-                    val animLayout = if (isSad) R.layout.widget_sad_anim else R.layout.widget_idle_anim
+                    val isHappy = currentMood > 80 && currentHunger < 20
+                    val isSad = currentHunger > 70 || currentMood < 35
+                    
+                    val animLayout = when {
+                        isHappy -> R.layout.widget_happy_anim
+                        isSad -> R.layout.widget_sad_anim
+                        else -> R.layout.widget_idle_anim
+                    }
                     
                     AndroidRemoteViews(
                         remoteViews = RemoteViews(context.packageName, animLayout),
@@ -135,33 +146,62 @@ class NoirCompanionWidget : GlanceAppWidget() {
                         )
                     )
                 } else {
-                    Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Button(
-                            text = "FEED",
-                            onClick = actionRunCallback<FeedActionCallback>(),
-                            colors = ButtonDefaults.buttonColors(
-                                backgroundColor = ColorProvider(day = Color.White, night = Color.White),
-                                contentColor = ColorProvider(day = Color.Black, night = Color.Black)
+                    Column(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Button(
+                                text = "FEED",
+                                onClick = actionRunCallback<FeedActionCallback>(),
+                                colors = ButtonDefaults.buttonColors(
+                                    backgroundColor = ColorProvider(day = Color.White, night = Color.White),
+                                    contentColor = ColorProvider(day = Color.Black, night = Color.Black)
+                                )
                             )
-                        )
-                        Spacer(GlanceModifier.width(8.dp))
-                        Button(
-                            text = "PLAY",
-                            onClick = actionRunCallback<PlayActionCallback>(),
-                            colors = ButtonDefaults.buttonColors(
-                                backgroundColor = ColorProvider(day = Color.White, night = Color.White),
-                                contentColor = ColorProvider(day = Color.Black, night = Color.Black)
+                            Spacer(GlanceModifier.width(8.dp))
+                            Button(
+                                text = "PLAY",
+                                onClick = actionRunCallback<PlayActionCallback>(),
+                                colors = ButtonDefaults.buttonColors(
+                                    backgroundColor = ColorProvider(day = Color.White, night = Color.White),
+                                    contentColor = ColorProvider(day = Color.Black, night = Color.Black)
+                                )
                             )
-                        )
-                        Spacer(GlanceModifier.width(8.dp))
-                        Button(
-                            text = "KICK",
-                            onClick = actionRunCallback<KickActionCallback>(),
-                            colors = ButtonDefaults.buttonColors(
-                                backgroundColor = ColorProvider(day = Color.White, night = Color.White),
-                                contentColor = ColorProvider(day = Color.Black, night = Color.Black)
+                            Spacer(GlanceModifier.width(8.dp))
+                            Button(
+                                text = "KICK",
+                                onClick = actionRunCallback<KickActionCallback>(),
+                                colors = ButtonDefaults.buttonColors(
+                                    backgroundColor = ColorProvider(day = Color.White, night = Color.White),
+                                    contentColor = ColorProvider(day = Color.Black, night = Color.Black)
+                                )
                             )
-                        )
+                        }
+                        
+                        // Sleep Logic
+                        val isSleeping = prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] == true
+                        val dailySleep = prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] ?: 0L
+                        val calendar = java.util.Calendar.getInstance()
+                        val hour = calendar.get(java.util.Calendar.HOUR_OF_DAY)
+                        
+                        val eightHoursMs = 8 * 60 * 60 * 1000L
+                        val canSleepMore = dailySleep < eightHoursMs
+                        
+                        // Only allow sleeping if not Sad (unless it's already asleep, then allow waking up)
+                        val isSad = currentHunger > 70 || currentMood < 35
+                        val canGoToSleep = !isSad
+                        
+                        if ((hour >= 22 || hour < 6 || isSleeping) && (canSleepMore || isSleeping)) {
+                            if (canGoToSleep || isSleeping) {
+                                Spacer(GlanceModifier.height(8.dp))
+                                Button(
+                                    text = if (isSleeping) "WAKE UP" else "SLEEP",
+                                    onClick = actionRunCallback<SleepActionCallback>(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        backgroundColor = ColorProvider(day = Color.White, night = Color.White),
+                                        contentColor = ColorProvider(day = Color.Black, night = Color.Black)
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -196,6 +236,8 @@ class ResetActionCallback : ActionCallback {
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = newPet.mood
                 prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isDead")] = newPet.isDead
                 prefs[androidx.datastore.preferences.core.longPreferencesKey("creation")] = newPet.creationTimestamp
+                prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] = newPet.isSleeping
+                prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = newPet.dailySleepDurationMs
             }
             NoirCompanionWidget().update(context, glanceId)
             Log.e("NOIR", "update finished")
@@ -218,7 +260,7 @@ class FeedActionCallback : ActionCallback {
             val pet = dao.getPet() ?: PetEntity()
             Log.e("NOIR", "FEED Before - H: ${pet.hunger}, M: ${pet.mood}")
             
-            val newHunger = (pet.hunger - 40).coerceAtLeast(0)
+            val newHunger = (pet.hunger - 10).coerceAtLeast(0)
             val updated = pet.copy(
                 hunger = newHunger,
                 isDead = pet.isDead || (newHunger >= 100 && pet.mood <= 0),
@@ -242,6 +284,8 @@ class FeedActionCallback : ActionCallback {
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = updated.mood
                 prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isDead")] = updated.isDead
                 prefs[androidx.datastore.preferences.core.longPreferencesKey("creation")] = updated.creationTimestamp
+                prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] = updated.isSleeping
+                prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = updated.dailySleepDurationMs
             }
             NoirCompanionWidget().update(context, glanceId)
             Log.e("NOIR", "update finished")
@@ -264,7 +308,7 @@ class PlayActionCallback : ActionCallback {
             val pet = dao.getPet() ?: PetEntity()
             Log.e("NOIR", "PLAY Before - H: ${pet.hunger}, M: ${pet.mood}")
 
-            val newMood = (pet.mood + 40).coerceAtMost(100)
+            val newMood = (pet.mood + 10).coerceAtMost(100)
             val updated = pet.copy(
                 mood = newMood,
                 isDead = pet.isDead || (pet.hunger >= 100 && newMood <= 0),
@@ -288,6 +332,8 @@ class PlayActionCallback : ActionCallback {
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = updated.mood
                 prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isDead")] = updated.isDead
                 prefs[androidx.datastore.preferences.core.longPreferencesKey("creation")] = updated.creationTimestamp
+                prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] = updated.isSleeping
+                prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = updated.dailySleepDurationMs
             }
             NoirCompanionWidget().update(context, glanceId)
             Log.e("NOIR", "update finished")
@@ -336,11 +382,63 @@ class KickActionCallback : ActionCallback {
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = updated.mood
                 prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isDead")] = updated.isDead
                 prefs[androidx.datastore.preferences.core.longPreferencesKey("creation")] = updated.creationTimestamp
+                prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] = updated.isSleeping
+                prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = updated.dailySleepDurationMs
             }
             NoirCompanionWidget().update(context, glanceId)
             Log.e("NOIR", "update finished")
         } catch (e: Exception) {
             Log.e("NOIR", "KICK Error: ${e.message}")
+        }
+    }
+}
+
+@Keep
+class SleepActionCallback : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters
+    ) {
+        Log.e("NOIR", "SLEEP/WAKE Triggered")
+        try {
+            val dao = PetDatabase.getDatabase(context).petDao()
+            val pet = dao.getPet() ?: PetEntity()
+            
+            val now = System.currentTimeMillis()
+            val isNewDay = (now - pet.lastSleepResetTimestamp) > (24 * 60 * 60 * 1000L)
+            val currentDailySleep = if (isNewDay) 0L else pet.dailySleepDurationMs
+            
+            val updated = pet.copy(
+                isSleeping = !pet.isSleeping,
+                dailySleepDurationMs = currentDailySleep,
+                lastSleepResetTimestamp = if (isNewDay) now else pet.lastSleepResetTimestamp,
+                lastInteractionTimestamp = now,
+                lastInteractionType = "SLEEP_TOGGLE"
+            )
+            dao.insertOrUpdate(updated)
+
+            withContext(Dispatchers.Main) {
+                MediaPlayer.create(context, R.raw.click)?.let { mp ->
+                    mp.setOnCompletionListener { player -> player.release() }
+                    mp.start()
+                }
+                Toast.makeText(context, if (updated.isSleeping) "Goodnight..." else "Good morning!", Toast.LENGTH_SHORT).show()
+            }
+            
+            Log.e("NOIR", "Calling updateAppWidgetState")
+            updateAppWidgetState(context, glanceId) { prefs ->
+                prefs[androidx.datastore.preferences.core.intPreferencesKey("hunger")] = updated.hunger
+                prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = updated.mood
+                prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isDead")] = updated.isDead
+                prefs[androidx.datastore.preferences.core.longPreferencesKey("creation")] = updated.creationTimestamp
+                prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] = updated.isSleeping
+                prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = updated.dailySleepDurationMs
+            }
+            NoirCompanionWidget().update(context, glanceId)
+            Log.e("NOIR", "update finished")
+        } catch (e: Exception) {
+            Log.e("NOIR", "SLEEP Error: ${e.message}")
         }
     }
 }
