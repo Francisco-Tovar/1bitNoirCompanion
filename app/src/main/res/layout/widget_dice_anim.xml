@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content">
+
+    <ViewFlipper
+        android:id="@+id/pet_view_flipper_dice"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:flipInterval="200"
+        android:autoStart="true">
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/dice_1_bit"
+            android:scaleType="center"
+            android:contentDescription="Dice 1" />
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/dice_2_bit"
+            android:scaleType="center"
+            android:contentDescription="Dice 2" />
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/dice_3_bit"
+            android:scaleType="center"
+            android:contentDescription="Dice 3" />
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/dice_4_bit"
+            android:scaleType="center"
+            android:contentDescription="Dice 4" />
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/dice_5_bit"
+            android:scaleType="center"
+            android:contentDescription="Dice 5" />
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/dice_6_bit"
+            android:scaleType="center"
+            android:contentDescription="Dice 6" />
+
+    </ViewFlipper>
+
+</FrameLayout>

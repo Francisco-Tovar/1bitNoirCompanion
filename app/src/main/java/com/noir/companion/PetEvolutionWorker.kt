@@ -65,6 +65,7 @@ class PetEvolutionWorker(
                 prefs[androidx.datastore.preferences.core.longPreferencesKey("creation")] = updated.creationTimestamp
                 prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] = updated.isSleeping
                 prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = updated.dailySleepDurationMs
+                prefs[androidx.datastore.preferences.core.stringPreferencesKey("lastInteractionType")] = updated.lastInteractionType
             }
             widget.update(context, glanceId)
         }
