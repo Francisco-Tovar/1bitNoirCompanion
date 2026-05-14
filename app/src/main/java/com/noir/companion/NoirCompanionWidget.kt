@@ -1,14 +1,11 @@
 package com.noir.companion
 
 import android.content.Context
-import android.media.MediaPlayer
 import android.util.Log
 import android.widget.RemoteViews
-import android.widget.Toast
 import androidx.annotation.Keep
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.glance.Button
 import androidx.glance.ButtonDefaults
 import androidx.glance.GlanceId
@@ -16,7 +13,6 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.action.ActionParameters
-import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.action.ActionCallback
@@ -33,15 +29,12 @@ import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
-import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.noir.companion.R
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 class NoirCompanionWidget : GlanceAppWidget() {
 
@@ -67,9 +60,15 @@ class NoirCompanionWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         Log.e("NOIR", "provideGlance called")
-        // Initial load (Fallback if preferences are empty)
+        
+        // Use a deterministic fallback if the database or preferences are uninitialized
         val dao = PetDatabase.getDatabase(context).petDao()
-        val initialPet = dao.getPet() ?: PetEntity()
+        val initialPet = try {
+            dao.getPet() ?: PetEntity()
+        } catch (e: Exception) {
+            Log.e("NOIR", "Database access error: ${e.message}")
+            PetEntity()
+        }
 
         provideContent {
             val prefs = currentState<androidx.datastore.preferences.core.Preferences>()
@@ -78,6 +77,7 @@ class NoirCompanionWidget : GlanceAppWidget() {
             val currentMood = prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] ?: initialPet.mood
             val currentIsDead = prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isDead")] ?: initialPet.isDead
             val currentCreation = prefs[androidx.datastore.preferences.core.longPreferencesKey("creation")] ?: initialPet.creationTimestamp
+            val isSleeping = prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] ?: initialPet.isSleeping
 
             val ageString = calculateAge(currentCreation)
 
@@ -97,7 +97,7 @@ class NoirCompanionWidget : GlanceAppWidget() {
                 
                 Spacer(GlanceModifier.height(4.dp))
 
-                // Status bar (Reactive now)
+                // Status bar
                 Text(
                     text = "H: ${currentHunger}% | M: ${currentMood}%",
                     style = TextStyle(color = ColorProvider(day = Color.White, night = Color.White))
@@ -112,7 +112,7 @@ class NoirCompanionWidget : GlanceAppWidget() {
                         contentDescription = "Tombstone",
                         modifier = GlanceModifier.size(100.dp)
                     )
-                } else if (prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] == true) {
+                } else if (isSleeping) {
                     AndroidRemoteViews(
                         remoteViews = RemoteViews(context.packageName, R.layout.widget_sleep_anim),
                         modifier = GlanceModifier.height(100.dp).fillMaxWidth()
@@ -177,7 +177,6 @@ class NoirCompanionWidget : GlanceAppWidget() {
                         }
                         
                         // Sleep Logic
-                        val isSleeping = prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] == true
                         val dailySleep = prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] ?: 0L
                         val calendar = java.util.Calendar.getInstance()
                         val hour = calendar.get(java.util.Calendar.HOUR_OF_DAY)
@@ -185,7 +184,6 @@ class NoirCompanionWidget : GlanceAppWidget() {
                         val eightHoursMs = 8 * 60 * 60 * 1000L
                         val canSleepMore = dailySleep < eightHoursMs
                         
-                        // Only allow sleeping if not Sad (unless it's already asleep, then allow waking up)
                         val isSad = currentHunger > 70 || currentMood < 35
                         val canGoToSleep = !isSad
                         
@@ -220,17 +218,8 @@ class ResetActionCallback : ActionCallback {
         try {
             val dao = PetDatabase.getDatabase(context).petDao()
             val newPet = PetEntity()
-            dao.insertOrUpdate(newPet) // Full reset
+            dao.insertOrUpdate(newPet)
             
-            withContext(Dispatchers.Main) {
-                MediaPlayer.create(context, R.raw.click)?.let { mp ->
-                    mp.setOnCompletionListener { player -> player.release() }
-                    mp.start()
-                }
-                Toast.makeText(context, "Life begins anew...", Toast.LENGTH_SHORT).show()
-            }
-            
-            Log.e("NOIR", "Calling updateAppWidgetState")
             updateAppWidgetState(context, glanceId) { prefs ->
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("hunger")] = newPet.hunger
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = newPet.mood
@@ -240,7 +229,6 @@ class ResetActionCallback : ActionCallback {
                 prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = newPet.dailySleepDurationMs
             }
             NoirCompanionWidget().update(context, glanceId)
-            Log.e("NOIR", "update finished")
         } catch (e: Exception) {
             Log.e("NOIR", "RESET Error: ${e.message}")
         }
@@ -258,7 +246,6 @@ class FeedActionCallback : ActionCallback {
         try {
             val dao = PetDatabase.getDatabase(context).petDao()
             val pet = dao.getPet() ?: PetEntity()
-            Log.e("NOIR", "FEED Before - H: ${pet.hunger}, M: ${pet.mood}")
             
             val newHunger = (pet.hunger - 10).coerceAtLeast(0)
             val updated = pet.copy(
@@ -268,17 +255,7 @@ class FeedActionCallback : ActionCallback {
                 lastInteractionType = "FEED"
             )
             dao.insertOrUpdate(updated)
-            Log.e("NOIR", "FEED After - H: ${updated.hunger}, M: ${updated.mood}")
 
-            withContext(Dispatchers.Main) {
-                MediaPlayer.create(context, R.raw.click)?.let { mp ->
-                    mp.setOnCompletionListener { player -> player.release() }
-                    mp.start()
-                }
-                Toast.makeText(context, "Pet Fed!", Toast.LENGTH_SHORT).show()
-            }
-            
-            Log.e("NOIR", "Calling updateAppWidgetState")
             updateAppWidgetState(context, glanceId) { prefs ->
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("hunger")] = updated.hunger
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = updated.mood
@@ -288,7 +265,6 @@ class FeedActionCallback : ActionCallback {
                 prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = updated.dailySleepDurationMs
             }
             NoirCompanionWidget().update(context, glanceId)
-            Log.e("NOIR", "update finished")
         } catch (e: Exception) {
             Log.e("NOIR", "FEED Error: ${e.message}")
         }
@@ -306,7 +282,6 @@ class PlayActionCallback : ActionCallback {
         try {
             val dao = PetDatabase.getDatabase(context).petDao()
             val pet = dao.getPet() ?: PetEntity()
-            Log.e("NOIR", "PLAY Before - H: ${pet.hunger}, M: ${pet.mood}")
 
             val newMood = (pet.mood + 10).coerceAtMost(100)
             val updated = pet.copy(
@@ -316,17 +291,7 @@ class PlayActionCallback : ActionCallback {
                 lastInteractionType = "PLAY"
             )
             dao.insertOrUpdate(updated)
-            Log.e("NOIR", "PLAY After - H: ${updated.hunger}, M: ${updated.mood}")
 
-            withContext(Dispatchers.Main) {
-                MediaPlayer.create(context, R.raw.click)?.let { mp ->
-                    mp.setOnCompletionListener { player -> player.release() }
-                    mp.start()
-                }
-                Toast.makeText(context, "Playing!", Toast.LENGTH_SHORT).show()
-            }
-            
-            Log.e("NOIR", "Calling updateAppWidgetState")
             updateAppWidgetState(context, glanceId) { prefs ->
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("hunger")] = updated.hunger
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = updated.mood
@@ -336,7 +301,6 @@ class PlayActionCallback : ActionCallback {
                 prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = updated.dailySleepDurationMs
             }
             NoirCompanionWidget().update(context, glanceId)
-            Log.e("NOIR", "update finished")
         } catch (e: Exception) {
             Log.e("NOIR", "PLAY Error: ${e.message}")
         }
@@ -354,7 +318,6 @@ class KickActionCallback : ActionCallback {
         try {
             val dao = PetDatabase.getDatabase(context).petDao()
             val pet = dao.getPet() ?: PetEntity()
-            Log.e("NOIR", "KICK Before - H: ${pet.hunger}, M: ${pet.mood}")
 
             val newHunger = (pet.hunger + 10).coerceAtMost(100)
             val newMood = (pet.mood - 10).coerceAtLeast(0)
@@ -366,17 +329,7 @@ class KickActionCallback : ActionCallback {
                 lastInteractionType = "KICK"
             )
             dao.insertOrUpdate(updated)
-            Log.e("NOIR", "KICK After - H: ${updated.hunger}, M: ${updated.mood}")
 
-            withContext(Dispatchers.Main) {
-                MediaPlayer.create(context, R.raw.click)?.let { mp ->
-                    mp.setOnCompletionListener { player -> player.release() }
-                    mp.start()
-                }
-                Toast.makeText(context, "Ouch!", Toast.LENGTH_SHORT).show()
-            }
-            
-            Log.e("NOIR", "Calling updateAppWidgetState")
             updateAppWidgetState(context, glanceId) { prefs ->
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("hunger")] = updated.hunger
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = updated.mood
@@ -386,7 +339,6 @@ class KickActionCallback : ActionCallback {
                 prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = updated.dailySleepDurationMs
             }
             NoirCompanionWidget().update(context, glanceId)
-            Log.e("NOIR", "update finished")
         } catch (e: Exception) {
             Log.e("NOIR", "KICK Error: ${e.message}")
         }
@@ -418,15 +370,6 @@ class SleepActionCallback : ActionCallback {
             )
             dao.insertOrUpdate(updated)
 
-            withContext(Dispatchers.Main) {
-                MediaPlayer.create(context, R.raw.click)?.let { mp ->
-                    mp.setOnCompletionListener { player -> player.release() }
-                    mp.start()
-                }
-                Toast.makeText(context, if (updated.isSleeping) "Goodnight..." else "Good morning!", Toast.LENGTH_SHORT).show()
-            }
-            
-            Log.e("NOIR", "Calling updateAppWidgetState")
             updateAppWidgetState(context, glanceId) { prefs ->
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("hunger")] = updated.hunger
                 prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = updated.mood
@@ -436,7 +379,6 @@ class SleepActionCallback : ActionCallback {
                 prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = updated.dailySleepDurationMs
             }
             NoirCompanionWidget().update(context, glanceId)
-            Log.e("NOIR", "update finished")
         } catch (e: Exception) {
             Log.e("NOIR", "SLEEP Error: ${e.message}")
         }

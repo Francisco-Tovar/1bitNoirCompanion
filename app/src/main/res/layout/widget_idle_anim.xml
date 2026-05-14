@@ -16,12 +16,12 @@
         <ImageView
             android:layout_width="100dp"
             android:layout_height="100dp"
-            android:src="@drawable/pet_frame_1" />
+            android:src="@drawable/pet_frame_1_bit" />
 
         <ImageView
             android:layout_width="100dp"
             android:layout_height="100dp"
-            android:src="@drawable/pet_frame_2" />
+            android:src="@drawable/pet_frame_2_bit" />
 
     </ViewFlipper>
 

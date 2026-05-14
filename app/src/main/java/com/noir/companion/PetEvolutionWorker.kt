@@ -1,7 +1,8 @@
 package com.noir.companion
 
 import android.content.Context
-import androidx.glance.appwidget.updateAll
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 
@@ -15,7 +16,7 @@ class PetEvolutionWorker(
         val dao = database.petDao()
         
         val pet = dao.getPet()
-        if (pet != null) {
+        val updated = if (pet != null) {
             val now = System.currentTimeMillis()
             
             // Check for daily sleep reset (24h)
@@ -39,7 +40,7 @@ class PetEvolutionWorker(
             val newMood = if (finalIsSleeping) pet.mood else (pet.mood - 5).coerceAtLeast(0)
             val shouldDie = newHunger >= 100 && newMood <= 0
             
-            val updated = pet.copy(
+            pet.copy(
                 hunger = newHunger,
                 mood = newMood,
                 isDead = pet.isDead || shouldDie,
@@ -47,34 +48,25 @@ class PetEvolutionWorker(
                 dailySleepDurationMs = currentDailySleep,
                 lastSleepResetTimestamp = if (isNewDay) now else pet.lastSleepResetTimestamp
             )
-            dao.insertOrUpdate(updated)
-            
-            // Trigger Widget Update using State
-            androidx.glance.appwidget.GlanceAppWidgetManager(context).getGlanceIds(NoirCompanionWidget::class.java).forEach { glanceId ->
-                androidx.glance.appwidget.state.updateAppWidgetState(context, glanceId) { prefs ->
-                    prefs[androidx.datastore.preferences.core.intPreferencesKey("hunger")] = updated.hunger
-                    prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = updated.mood
-                    prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isDead")] = updated.isDead
-                    prefs[androidx.datastore.preferences.core.longPreferencesKey("creation")] = updated.creationTimestamp
-                    prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] = updated.isSleeping
-                    prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = updated.dailySleepDurationMs
-                }
-                NoirCompanionWidget().update(context, glanceId)
-            }
+        } else {
+            PetEntity()
         }
- else {
-            // Initial initialization if missing
-            val newPet = PetEntity()
-            dao.insertOrUpdate(newPet)
-            androidx.glance.appwidget.GlanceAppWidgetManager(context).getGlanceIds(NoirCompanionWidget::class.java).forEach { glanceId ->
-                androidx.glance.appwidget.state.updateAppWidgetState(context, glanceId) { prefs ->
-                    prefs[androidx.datastore.preferences.core.intPreferencesKey("hunger")] = newPet.hunger
-                    prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = newPet.mood
-                    prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isDead")] = newPet.isDead
-                    prefs[androidx.datastore.preferences.core.longPreferencesKey("creation")] = newPet.creationTimestamp
-                }
-                NoirCompanionWidget().update(context, glanceId)
+
+        // Atomic update: Database first, then Widget State
+        dao.insertOrUpdate(updated)
+        
+        val manager = GlanceAppWidgetManager(context)
+        val widget = NoirCompanionWidget()
+        manager.getGlanceIds(NoirCompanionWidget::class.java).forEach { glanceId ->
+            updateAppWidgetState(context, glanceId) { prefs ->
+                prefs[androidx.datastore.preferences.core.intPreferencesKey("hunger")] = updated.hunger
+                prefs[androidx.datastore.preferences.core.intPreferencesKey("mood")] = updated.mood
+                prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isDead")] = updated.isDead
+                prefs[androidx.datastore.preferences.core.longPreferencesKey("creation")] = updated.creationTimestamp
+                prefs[androidx.datastore.preferences.core.booleanPreferencesKey("isSleeping")] = updated.isSleeping
+                prefs[androidx.datastore.preferences.core.longPreferencesKey("dailySleep")] = updated.dailySleepDurationMs
             }
+            widget.update(context, glanceId)
         }
 
         return Result.success()
